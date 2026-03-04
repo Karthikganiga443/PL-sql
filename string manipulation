@@ -1,0 +1,54 @@
+SET SERVEROUTPUT ON;
+DECLARE
+a varchar2(100):='hello ';
+--b varchar2(100):='&b';
+b varchar2(100):='Karthik';
+c varchar2(100):='        hi         ';
+d varchar2(100):='karthik123@gmail.com';
+email varchar2(100):='kathik123@gmail.com';
+begin
+dbms_output.put_line(a||b);--concatenation
+dbms_output.put_line(concat(a,b));--concat(a,b)
+dbms_output.put_line(length(a||b));--length
+dbms_output.put_line(substr(a||b,1,10));--substr(string,start,total length)
+dbms_output.put_line(instr(a||b,'Kart'));--to find the position of the string
+dbms_output.put_line(instr(a||b,substr(a||b,7,2)));
+dbms_output.put_line(upper(a)||' '||lower(b)||' '||initcap(a));
+dbms_output.put_line(trim(c));
+dbms_output.put_line(ltrim(c));
+dbms_output.put_line(rtrim(c));
+dbms_output.put_line(replace('karthikrt', 'rth','123'));--replace(string,which string u have to replace, with what )-> Replace this word with another word
+dbms_output.put_line(translate('hello world', 'l','k'));--wherever it find L ill replace to k ->Replace these letters with those letters(character mapping)
+dbms_output.put_line(lpad(b,20,'8'));--lpad(string,total length string, pad leftside with );
+dbms_output.put_line(rpad(b,20,'5'));--rpad(string,total length string, pad right with );
+dbms_output.put_line(regexp_substr(d,'^[^@]+'));--regex -> to get only specific part of string
+DBMS_OUTPUT.PUT_LINE(REGEXP_REPLACE('karthik@1234','@[0-9]+','@9630'));--to replace 
+dbms_output.put_line( SUBSTR(email,1,2) || RPAD('x', INSTR(email,'@')-4, 'x') ||SUBSTR(email, INSTR(email,'@')-1));
+
+end;
+/
+
+o/p:
+
+hello Karthik
+hello Karthik
+13
+hello Kart
+7
+7
+HELLO  karthik Hello 
+hi
+hi         
+        hi
+ka123ikrt
+hekko workd
+8888888888888Karthik
+Karthik5555555555555
+karthik123
+karthik@9630
+kaxxxxxx3@gmail.com
+
+
+
+
+
