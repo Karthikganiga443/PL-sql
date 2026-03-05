@@ -1,3 +1,7 @@
+ETL -> Extract transform load
+
+https://www.geeksforgeeks.org/dbms/etl-process-in-data-warehouse/
+
 -- Create Source Table (Raw Data)
 CREATE TABLE src_transactions (
     txn_id NUMBER,
