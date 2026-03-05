@@ -1,0 +1,286 @@
+-- Create Source Table (Raw Data)
+CREATE TABLE src_transactions (
+    txn_id NUMBER,
+    account_no VARCHAR2(20),
+    txn_amount NUMBER,
+    currency VARCHAR2(5),
+    txn_date DATE,
+    branch_code VARCHAR2(10),
+    account_type VARCHAR2(5),
+    txn_type VARCHAR2(2),
+    remarks VARCHAR2(100)
+);
+
+
+
+--Create Staging Table -> Staging is temporary storage before transformation.
+CREATE TABLE stg_transactions (
+    txn_id NUMBER,
+    account_no VARCHAR2(20),
+    txn_amount NUMBER,
+    currency VARCHAR2(5),
+    txn_date DATE,
+    branch_code VARCHAR2(10),
+    account_type VARCHAR2(5),
+    txn_type VARCHAR2(2),
+    remarks VARCHAR2(100),
+    status VARCHAR2(20)
+);
+
+--Create Target Table (Clean Data) -> This contains cleaned ETL output.
+CREATE TABLE tgt_transactions (
+    txn_id NUMBER PRIMARY KEY,
+    account_no VARCHAR2(20),
+    txn_amount_inr NUMBER,
+    txn_date DATE,
+    branch_code VARCHAR2(10),
+    txn_type VARCHAR2(2)
+);
+
+--Create Error Log Table -> Stores all failed records.
+CREATE TABLE etl_error_log (
+    batch_id NUMBER,
+    txn_id NUMBER,
+    error_message VARCHAR2(200),
+    error_time DATE
+);
+
+--Batch Control Table -> Tracks every ETL run.
+CREATE TABLE etl_batch_control (
+    batch_id NUMBER PRIMARY KEY,
+    start_time DATE,
+    end_time DATE,
+    status VARCHAR2(20)
+);
+
+--insert all data
+BEGIN
+FOR i IN 1..100 LOOP
+
+INSERT INTO src_transactions
+VALUES(
+    i,
+    'SBIN' || (2024000000 + MOD(i,30)),
+    
+    CASE
+        WHEN MOD(i,20)=0 THEN -2000
+        WHEN MOD(i,17)=0 THEN 0
+        WHEN MOD(i,9)=0 THEN ROUND(DBMS_RANDOM.VALUE(50000,200000),2)
+        ELSE ROUND(DBMS_RANDOM.VALUE(500,15000),2)
+    END,
+    
+    CASE
+        WHEN MOD(i,8)=0 THEN 'USD'
+        ELSE 'INR'
+    END,
+    
+    TRUNC(SYSDATE)-MOD(i,40),
+    
+    CASE
+        WHEN MOD(i,3)=0 THEN 'BLR001'
+        WHEN MOD(i,4)=0 THEN 'MUM002'
+        ELSE 'DEL003'
+    END,
+    
+    CASE
+        WHEN MOD(i,5)=0 THEN 'CA'
+        ELSE 'SB'
+    END,
+    
+    CASE
+        WHEN MOD(i,2)=0 THEN 'CR'
+        ELSE 'DR'
+    END,
+    
+    'Retail Transaction'
+);
+
+END LOOP;
+
+COMMIT;
+END;
+/
+
+
+--to view src_tranction
+select * from src_transactions;
+
+--Logging Package -> Logs errors even if main transaction rolls back
+
+CREATE OR REPLACE PACKAGE etl_logger AS
+PROCEDURE log_error(
+p_batch NUMBER,
+p_txn NUMBER,
+p_msg VARCHAR2);
+END;
+/
+
+CREATE OR REPLACE PACKAGE BODY etl_logger AS
+
+PROCEDURE log_error(
+p_batch NUMBER,
+p_txn NUMBER,
+p_msg VARCHAR2)
+
+IS
+PRAGMA AUTONOMOUS_TRANSACTION;--Allows logging independent of main transaction.
+
+BEGIN
+
+INSERT INTO etl_error_log
+VALUES(p_batch,p_txn,p_msg,SYSDATE);
+
+COMMIT;
+
+END;
+
+END;
+/
+
+--Extract Procedure -> Moves data from source to staging.
+CREATE OR REPLACE PROCEDURE extract_data
+(p_batch NUMBER)
+
+IS
+
+BEGIN
+
+INSERT INTO stg_transactions
+(
+txn_id,
+account_no,
+txn_amount,
+currency,
+txn_date,
+branch_code ,
+account_type,
+txn_type ,
+remarks ,
+status
+)
+SELECT 
+txn_id,
+account_no,
+txn_amount,
+currency,
+txn_date,
+branch_code ,
+account_type,
+txn_type ,
+remarks ,
+'NEW'
+FROM src_transactions;
+
+COMMIT;
+
+END;
+/
+
+
+--trandorm and load procedure 
+
+create or replace procedure transform_load
+(p_batch number)
+is
+type txn_tab is table of stg_transactions%rowtype;
+v_txns txn_tab;
+begin 
+select *
+bulk collect into v_txns 
+from stg_transactions
+where status ='NEW';
+
+for i in 1..v_txns.count loop
+begin
+if v_txns(i).txn_amount <=0 then
+raise_application_error(-20001,'Invalid Amount');
+end if;
+if v_txns(i).txn_date> sysdate then 
+raise_application_error(-20002,'Future Date');
+end if;
+if v_txns(i).currency='USD' then
+v_txns(i).txn_amount:=v_txns(i).txn_amount*83;
+end if;
+
+insert into tgt_transactions
+values(
+v_txns(i).txn_id,
+v_txns(i).account_no,
+v_txns(i).txn_amount,
+v_txns(i).txn_date,
+v_txns(i).branch_code,
+v_txns(i).txn_type
+);
+
+exception
+when others then 
+etl_logger.log_error(
+p_batch,
+v_txns(i).txn_id,
+sqlerrm);
+end;
+end loop;
+commit;
+end;
+/
+
+
+--master etl procedure
+create or replace procedure run_etl
+is
+v_batch number;
+begin
+select nvl(max(batch_id),0)+1
+into v_batch
+from etl_batch_control;
+
+insert into etl_batch_control
+values(
+v_batch,
+sysdate,
+null,
+'RUNNING');
+
+extract_data(v_batch);
+
+transform_load(v_batch);
+
+update etl_batch_control
+set
+end_time=sysdate,
+status='COMPLETED'
+where batch_id=v_batch;
+
+commit;
+
+exception
+
+when others then 
+update etl_batch_control
+set
+status='FAILED',
+end_time=sysdate
+where batch_id=v_batch;
+
+commit;
+end;
+/
+
+--run the etl
+begin
+run_etl;
+end;
+/
+
+
+--target data
+select * from tgt_transactions;
+
+--error records
+select * from etl_error_log;
+
+--batch status
+select * from etl_batch_control;
+
+
+
